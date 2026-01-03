@@ -1,0 +1,10 @@
+.DS_Store
+*.log
+.env
+.vscode/
+.terraform/
+terraform.tfstate
+*.tfstate.backup
+
+
+memo/
