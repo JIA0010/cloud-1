@@ -1,0 +1,27 @@
+[Unit]
+Description=Docker Compose Cloud-1 WordPress Service
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory={{ deployment_dir }}
+Environment="PATH=/usr/local/bin:/usr/bin:/bin"
+
+# Start command
+ExecStart=/usr/local/bin/docker-compose up
+
+# Restart policy
+Restart=always
+RestartSec=10
+
+# Stop command
+ExecStop=/usr/local/bin/docker-compose down
+
+# Security settings
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

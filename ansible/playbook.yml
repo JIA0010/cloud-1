@@ -1,0 +1,119 @@
+---
+- name: Cloud-1 WordPress Deployment
+  hosts: cloud1_servers
+  become: yes
+  vars:
+    deployment_dir: /opt/cloud1
+    docker_compose_file: docker-compose.yml
+    wordpress_db_name: wordpress
+    wordpress_db_user: wpuser
+    wordpress_admin_user: admin
+    wordpress_admin_email: admin@example.com
+    
+  tasks:
+    - name: Display deployment information
+      debug:
+        msg: "Deploying WordPress on {{ inventory_hostname }}"
+
+    - name: Create deployment directory
+      file:
+        path: "{{ deployment_dir }}"
+        state: directory
+        mode: '0755'
+        owner: ubuntu
+        group: ubuntu
+
+    - name: Copy docker-compose.yml
+      copy:
+        src: ../docker-compose.yml
+        dest: "{{ deployment_dir }}/docker-compose.yml"
+        owner: ubuntu
+        group: ubuntu
+        mode: '0644'
+
+    - name: Copy .env file
+      template:
+        src: ../env.j2
+        dest: "{{ deployment_dir }}/.env"
+        owner: ubuntu
+        group: ubuntu
+        mode: '0600'
+
+    - name: Copy Dockerfiles
+      copy:
+        src: ../docker/
+        dest: "{{ deployment_dir }}/docker/"
+        owner: ubuntu
+        group: ubuntu
+        mode: '0644'
+
+    - name: Create required directories for persistent storage
+      file:
+        path: "{{ deployment_dir }}/{{ item }}"
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: '0755'
+      with_items:
+        - mysql_data
+        - wordpress_data
+        - logs
+
+    - name: Initialize Docker services
+      shell: |
+        cd {{ deployment_dir }}
+        docker-compose down || true
+        docker-compose up -d
+      become_user: ubuntu
+      environment:
+        DOCKER_HOST: unix:///run/docker.sock
+
+    - name: Wait for MySQL to be ready
+      wait_for:
+        port: 3306
+        delay: 10
+        timeout: 60
+      vars:
+        ansible_connection: local
+
+    - name: Wait for WordPress to be ready
+      uri:
+        url: "http://localhost:80"
+        status_code: 200,302,404
+      retries: 30
+      delay: 2
+      register: wordpress_status
+      until: wordpress_status.status in [200, 302, 404]
+
+    - name: Display WordPress access information
+      debug:
+        msg: 
+          - "WordPress deployment completed"
+          - "WordPress URL: http://{{ inventory_hostname }}"
+          - "Admin URL: http://{{ inventory_hostname }}/wp-admin"
+          - "Database: {{ wordpress_db_name }}"
+          - "Admin User: {{ wordpress_admin_user }}"
+
+    - name: Enable Docker service on boot
+      systemd:
+        name: docker
+        enabled: yes
+        state: started
+
+    - name: Create systemd service for docker-compose
+      template:
+        src: ../templates/docker-compose.service.j2
+        dest: /etc/systemd/system/docker-compose-cloud1.service
+        mode: '0644'
+      register: systemd_service
+
+    - name: Reload systemd if service file changed
+      systemd:
+        daemon_reload: yes
+      when: systemd_service.changed
+
+    - name: Enable docker-compose service on boot
+      systemd:
+        name: docker-compose-cloud1
+        enabled: yes
+        state: started
